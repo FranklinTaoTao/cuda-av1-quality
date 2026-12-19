@@ -73,16 +73,19 @@ def settings(stream, args):
         full = args.input_range == "full"
     matrix = {"bt470bg": "bt601", "smpte170m": "bt601", "smpte240m": "smpte240m", "fcc": "fcc"}.get(
         stream.get("color_space"), "bt709")
+    linear = stream.get("color_transfer") == "linear"
+    # Preserve chroma detail and near-black precision until the nonlinear
+    # BT.709 transfer has been applied to each pixel.
+    scale_format = "yuv444p12" if linear else "yuv420p"
     vf = ["setpts=PTS-STARTPTS", f"fps={fps}:round=near",
           f"scale={w}:{h}:in_range={'pc' if full else 'tv'}:out_range=pc:in_color_matrix={matrix}:out_color_matrix=bt709",
-          "format=yuv420p", "setsar=1"]
+          f"format={scale_format}", "setsar=1"]
     if (w, h) != (width, height):
         print(f"Padding {w}x{h} to {width}x{height} on the right and bottom.")
         vf.append(f"pad={width}:{height}:0:0:black")
-    if stream.get("color_transfer") == "linear":
-        # Scale has already normalized the matrix and range. Convert the
-        # transfer on the padded frame (colorspace needs even dimensions).
-        convert = "colorspace=ispace=bt709:irange=pc:all=bt709:range=pc"
+    if linear:
+        # colorspace needs even dimensions. Let it downsample on output.
+        convert = "colorspace=ispace=bt709:irange=pc:all=bt709:range=pc:format=yuv420p"
         if stream.get("color_primaries") in (None, "unknown"):
             convert += ":iprimaries=bt709"
         vf.append(convert)
